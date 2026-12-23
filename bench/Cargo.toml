@@ -1,0 +1,17 @@
+[package]
+name = "bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+canon = { path = "../rust" }
+fjall = "3.1.13"
+heed = "0.22"
+redb = "5.0.1"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
