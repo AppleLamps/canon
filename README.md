@@ -86,7 +86,7 @@ cargo run --release -- 1000000 mixed
 - Keys up to 4 KB, values up to 1 MB.
 - Compaction needs free disk space for a second copy of the live data.
 - Tested on Linux, and as a Windows program under Wine. Real Windows and macOS are untested.
-- If the last 32 bytes of the newest commit are damaged, it looks like an interrupted write: that commit is dropped, and its bytes are saved to a `.torn` file.
+- Damage to the newest commit can look like an interrupted write: that commit is dropped, and its bytes are saved to a `.torn` file. When the Rust engine's `.idx` file covers that commit, as it does after a clean close, only damage to the commit's last 32 bytes is mistaken this way.
 
 ## What is here
 

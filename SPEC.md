@@ -39,6 +39,8 @@ In both cases the edits in the transaction itself come on top of `root`. So a wr
 
 Zero bytes after the last transaction are free space. A node already in the file need not be written again. A writer appends a transaction and then fsyncs; it is committed only when complete and valid. A reader ignores an incomplete final transaction and keeps a copy of any bytes it removes. It must report, never discard, a bad commit that has nonzero data after it, or a file ending in a commit frame whose parent is not the last good digest.
 
+A file of at most 8 bytes, each either zero or the same as in "CANON03\n", is one whose creation was interrupted: it is empty, and the header is written again.
+
 A file that starts with "CANON02\n" is the same without fold frames. A writer that adds one must first change the first 8 bytes.
 
 To drop old versions, a writer may replace the file with a new one that holds only the snapshots it keeps, one transaction each, the current one last, followed by any logged edits that it does not include. This starts a new `parent` chain; root hashes do not change. The new file must be complete and fsynced before it takes the old one's name.
@@ -49,11 +51,11 @@ The hash is the standard. The file layout is one way to hold it: other layouts t
 
 ## 4. Proofs
 
-A proof for key k is the list of node bytes from the root toward k, following at each level the first entry whose key is >= k. It ends at a leaf (present or absent), or at a node whose every key is < k (absent).
+A proof for key k is the list of node bytes from the root toward k, following at each level the first entry whose key is >= k. It ends at a leaf (present or absent), or at a node whose every key is < k (absent). A verifier checks each node's hash, starting from the trusted root, and rejects a proof that stops early or has anything after its last node.
 
 ## 5. Sync
 
-Nodes are fetched by hash. Before accepting a root, a receiver checks every new node's hash, order, level, separator keys and section 2 boundaries.
+Nodes are fetched by hash. Before accepting a root, a receiver checks every new node's hash, order, level, separator keys, key and value sizes, and section 2 boundaries.
 
 ## 6. Conformance
 

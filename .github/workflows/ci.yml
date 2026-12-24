@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+        working-directory: rust
+
+  conformance: # Python, JavaScript and Rust agree; crashes and damage lose nothing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 --version && node --version && cargo --version # without Node.js or Cargo the script skips checks
+      - run: python3 test_canon.py

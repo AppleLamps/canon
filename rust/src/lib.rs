@@ -255,12 +255,14 @@ fn build(mut entries: Vec<(Bytes, Bytes)>, mut level: u8, put: &mut dyn FnMut(By
 /// Check a proof against a trusted root: the value, or `None` if the key is absent.
 pub fn verify(root: Hash, key: &[u8], proof: &[Bytes]) -> Result<Option<Bytes>> {
     let mut want = root;
-    for raw in proof {
+    for (at, raw) in proof.iter().enumerate() {
         if sha(&[raw]) != want { return Err(bad("bad proof")) }
         let n = Node::parse(raw.clone())?;
         let i = n.seek(key, false);
-        if i == n.len() { return Ok(None) }
-        if n.level == 0 { return Ok((n.key(i) == key).then(|| n.val(i).to_vec())) }
+        if n.level == 0 || i == n.len() {
+            if at + 1 < proof.len() { return Err(bad("proof goes on after its end")) }
+            return Ok((i < n.len() && n.key(i) == key).then(|| n.val(i).to_vec()))
+        }
         want = hash_of(n.val(i))?;
     }
     Err(bad("incomplete proof"))
@@ -1365,6 +1367,10 @@ impl Canon {
             return Ok(());
         }
         need(lo.map_or(true, |lo| n.key(0) > lo))?;
+        for i in 0..=end {
+            let v = n.val(i).len();
+            need(n.key(i).len() <= MAX_KEY && if level > 0 { v == 32 } else { v <= MAX_VALUE })?;
+        }
         for i in 0..end { need(n.key(i) < n.key(i + 1) && !closes(level, i + 1, n.key(i)))? }
         if level > 0 {
             for i in 0..n.len() {

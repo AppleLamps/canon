@@ -60,7 +60,11 @@ fn random_ops_stay_canonical() {
                 assert_eq!(got, model.iter().filter(|(k, _)| **k >= lo && **k < hi).map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>());
                 assert_eq!(db.get(&lo).unwrap().as_ref(), model.get(&lo));
             }
-            assert_eq!(verify(root, &k, &db.prove(root, &k).unwrap()).unwrap(), model.get(&k).cloned());
+            let mut proof = db.prove(root, &k).unwrap();
+            assert_eq!(verify(root, &k, &proof).unwrap(), model.get(&k).cloned());
+            proof.push(b"more".to_vec());
+            assert!(verify(root, &k, &proof).is_err());
+            assert!(verify(root, &k, &proof[..proof.len() - 2]).is_err());
             if let Some((old, was)) = snaps.get(r.below(snaps.len().max(1) as u64) as usize) {
                 let got = db.diff(*old, root).unwrap();
                 let want = was.keys().chain(model.keys()).collect::<std::collections::BTreeSet<_>>();
@@ -103,7 +107,7 @@ fn crash_and_damage() {
     let len = used(&p);
     let data = std::fs::read(&p).unwrap()[..len].to_vec();
     for n in 0..=data.len() {
-        for zeros in if n < 8 { vec![0] } else { vec![0, 300] } { // crash after every byte, with and without preallocated space
+        for zeros in if n < 8 { vec![0, 8 - n] } else { vec![0, 300] } { // crash after every byte, with and without preallocated space
             let mut cut = data[..n].to_vec();
             cut.resize(n + zeros, 0);
             std::fs::write(&p, &cut).unwrap();
@@ -144,6 +148,18 @@ fn hostile_peer_and_merge() {
     let h: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&leaf).into();
     assert!(db.pull(&|_| Ok(leaf.clone()), h).is_err());
     assert_eq!(db.root().unwrap(), base);
+    // the right shape, but keys or values at and past the size limits
+    for (k, v, ok) in [(4096, 1 << 20, true), (4097, 1, false), (65535, 1, false), (1, (1 << 20) + 1, false)] {
+        let mut leaf = vec![0u8, 0, 0, 0, 1];
+        leaf.extend((k as u16).to_be_bytes());
+        leaf.extend(vec![b'k'; k]);
+        leaf.extend((v as u32).to_be_bytes());
+        leaf.extend(vec![b'v'; v]);
+        let h: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&leaf).into();
+        assert_eq!(db.pull(&|_| Ok(leaf.clone()), h).is_ok(), ok, "key of {k}, value of {v}");
+        assert_eq!(db.root().unwrap(), if ok { h } else { base });
+        db.pull(&|_| unreachable!(), base).unwrap();
+    }
     db.commit([put("k000001", "theirs")]).unwrap();
     let theirs = db.root().unwrap();
     db.commit([put("k000001", "v"), put("k001500", "ours")]).unwrap();

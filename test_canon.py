@@ -5,6 +5,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def vectors(n): return {b"k%06d" % i: b"v%d" % i for i in range(n)}
 
+def refuses(f, *args):
+    try: f(*args)
+    except ValueError: return
+    raise AssertionError("accepted")
+
 def test_random_ops_stay_canonical(d, seed):
     r = random.Random(seed)
     # A small pool forces updates and deletes. "quiet" keys never close a chunk, forcing the 256 cap.
@@ -25,6 +30,8 @@ def test_random_ops_stay_canonical(d, seed):
         assert list(db.scan()) == sorted(model.items())
         for k in r.sample(pool, 10):
             assert db.get(k) == model.get(k) == verify(root, k, db.prove(k))
+            refuses(verify, root, k, db.prove(k) + [b"more"])
+            refuses(verify, root, k, db.prove(k)[:-1])
         lo, hi = sorted(r.sample(pool, 2))
         assert list(db.scan(lo, hi)) == sorted((k, v) for k, v in model.items() if lo <= k < hi)
         if roots:
@@ -73,7 +80,14 @@ def test_hostile_peer(d):
         root = tree(1, [(p[-1][0], tree(0, p, nodes)) for p in (items[:cut], items[cut:])], nodes)
         try: db.pull(Peer(nodes, root)); raise AssertionError("accepted a bad split")
         except ValueError: pass
-    assert db.root == good and db.check(); db.close()
+    assert db.root == good and db.check()
+    for k, v, ok in ((4096, 1 << 20, True), (4097, 1, False), (65535, 1, False), (1, (1 << 20) + 1, False)):
+        nodes = {}; root = tree(0, [(b"k" * k, b"v" * v)], nodes)
+        if ok: db.pull(Peer(nodes, root)); assert db.root == root; good = root
+        else: refuses(db.pull, Peer(nodes, root))
+        assert db.root == good and db.check()
+    nodes = {}; refuses(db.pull, Peer(nodes, tree(1, [(b"a", b"short"), (b"b", bytes(32))], nodes)))
+    db.close()
 
 def test_crash_safety(d):
     p = f"{d}/c"; db = Canon(p)
@@ -85,6 +99,10 @@ def test_crash_safety(d):
         assert db.root == (second if n == size else first); db.close()
     for n in range(0, 9):                               # crash while creating the file
         open(p, "wb").write(data[:n]); db = Canon(p); assert db.root == EMPTY; db.close()
+        for start in (0, n):                            # zeros where the header was not yet written
+            open(p, "wb").write(data[:start] + bytes(8 - start)); db = Canon(p); assert db.root == EMPTY; db.close()
+    for other in (bytes(9), b"CANON0x\n", b"\0important"):
+        open(p, "wb").write(other); refuses(Canon, p); assert open(p, "rb").read() == other
     bad = bytearray(data); bad[20] ^= 1                  # damage before the last commit
     open(p, "wb").write(bad)
     try: Canon(p); raise AssertionError("accepted corruption")

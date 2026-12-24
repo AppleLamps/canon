@@ -62,12 +62,13 @@ def edits_of(body):
 def verify(root, key, proof):
     """Check a proof against a trusted root. Returns the value, or None if the key is absent."""
     want = root
-    for raw in proof:
+    for n, raw in enumerate(proof, 1):
         if H(raw) != want: raise ValueError("bad proof")
         level, keys, vals = decode(raw)
         i = bisect_left(keys, key)
-        if i == len(keys): return None
-        if not level: return vals[i] if keys[i] == key else None
+        if not level or i == len(keys):
+            if n < len(proof): raise ValueError("proof goes on after its end")
+            return vals[i] if i < len(keys) and keys[i] == key else None
         want = vals[i]
     raise ValueError("incomplete proof")
 
@@ -87,7 +88,9 @@ class Canon:
         self.f = open(path, "w+b" if new else "r+b")
         head = self.f.read(len(MAGIC))
         if head != MAGIC:
-            if not MAGIC.startswith(head) and head != b"CANON02\n": raise ValueError("not a Canon file")
+            # a crash during creation can leave a short header, or zeros where it was not yet written
+            torn_creation = os.path.getsize(path) <= len(MAGIC) and all(a in (b, 0) for a, b in zip(head, MAGIC))
+            if not torn_creation and head != b"CANON02\n": raise ValueError("not a Canon file")
             self.f.seek(0); self.f.write(MAGIC); self._sync()
             if os.name == "posix":
                 d = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY); os.fsync(d); os.close(d)
@@ -289,6 +292,8 @@ class Canon:
                 while right[0] and not last:
                     right = self.node(right[2][-1]); need(closes(right[0], len(right[1]), right[1][-1]))
                 return
+            need(all(len(k) <= MAX_KEY for k in keys))
+            need(all(len(v) == 32 if lv else len(v) <= MAX_VALUE for v in vals))
             need(all(x < y for x, y in zip(keys, keys[1:])) and (lo is None or keys[0] > lo))
             need(not any(closes(lv, n + 1, k) for n, k in enumerate(keys[:-1])))
             if lv:
